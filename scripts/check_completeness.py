@@ -162,7 +162,8 @@ def check_municipalities(connection: sqlite3.Connection, elections: list[dict]) 
 def check_pieces(connection: sqlite3.Connection) -> None:
     """Recompute, from the stored website pages, each municipality's colleges against the law."""
     from app.district_registry import legal_colleges, page_college_number, registry_table
-    from app.utils import canonical_municipality
+    from app.label_corrections import page_municipality
+    from app.schemas import PageResult
 
     codes = {"camera": "C", "senato": "S"}
     elections = sorted(
@@ -183,9 +184,10 @@ def check_pieces(connection: sqlite3.Connection) -> None:
             "SELECT payload_json FROM page_snapshots WHERE election_code=? AND election_date=?",
             (codes[category], election_date),
         ):
-            geography = json.loads(payload)["geography"]
+            page = PageResult.model_validate_json(payload)
+            geography = page.geography.model_dump()
             area = geography.get("circoscrizione") if category == "camera" else geography.get("regione")
-            pages[(area, canonical_municipality(geography.get("comune")))].add(
+            pages[(area, page_municipality(category, page))].add(
                 page_college_number(category, year, geography.get("collegio"), geography.get("query_codes", {}))
             )
         counts, problems = Counter(), []
