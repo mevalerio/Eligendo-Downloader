@@ -11,7 +11,7 @@ from .archive import ArchiveRow
 from .electoral_laws import LAW_BY_ID, boundary_source, district_map_for
 from .history import normalise_history_results
 from .schemas import CatalogueEntry, PageResult
-from .utils import canonical_municipality, slug
+from .utils import canonical_municipality, municipality_key_variants, place_key, slug
 
 
 NATIONAL_ELECTION_CATEGORIES = (
@@ -44,28 +44,30 @@ def geography_municipality_key(
     return base
 
 
-def _geography_filter(
+def geography_matches(
+    row: Any,
     *,
     province: str | None,
     region: str | None,
     constituency: str | None,
-    prefix: str = "",
-) -> tuple[str, list[str]]:
-    """Build a row filter; a constituency widens a province or region match."""
-    conditions: list[str] = []
-    parameters: list[str] = []
-    if province:
-        conditions.append(f"{prefix}province = ? COLLATE NOCASE")
-        parameters.append(province)
-    elif region:
-        conditions.append(f"{prefix}region = ? COLLATE NOCASE")
-        parameters.append(region)
-    if constituency:
-        conditions.append(f"{prefix}constituency = ? COLLATE NOCASE")
-        parameters.append(constituency)
-    if not conditions:
-        return "", []
-    return f"AND ({' OR '.join(conditions)})", parameters
+) -> bool:
+    """Whether a stored row lies in the requested geography.
+
+    The most specific level both sides publish decides: province, else region,
+    else constituency. Labels are compared with ``place_key``. A source that
+    leaves the province empty (Open Data for some regional elections) is matched
+    on its region instead of being dropped.
+    """
+    if not (province or region or constituency):
+        return True
+    for requested, actual in (
+        (province, row["province"]),
+        (region, row["region"]),
+        (constituency, row["constituency"]),
+    ):
+        if requested and actual:
+            return place_key(requested) == place_key(actual)
+    return False
 
 
 SCHEMA = """
@@ -1647,33 +1649,16 @@ class Database:
         reference_categories = tuple(
             dict.fromkeys((*categories, "camera", "senato"))
         )
-        municipality_key = slug(municipality)
+        municipality_key = slug(canonical_municipality(municipality) or municipality)
         placeholders = ",".join("?" for _ in reference_categories)
-        legacy_keys = (
-            f"parte_di_comune_{municipality_key}",
-            f"parte_di_comune_di_{municipality_key}",
-            f"parte_del_comune_di_{municipality_key}",
-        )
-        if municipality_key == "reggio_calabria":
-            legacy_keys = (
-                *legacy_keys,
-                "reggio_di_calabria",
-                "parte_di_comune_reggio_di_calabria",
-                "parte_del_comune_di_reggio_di_calabria",
-            )
+        legacy_keys = municipality_key_variants(municipality)
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
-        geography_clause, geography_parameters = _geography_filter(
-            province=province,
-            region=region,
-            constituency=constituency,
-            prefix="e.",
-        )
         with closing(self.connect()) as connection:
             units = connection.execute(
                 f"""
                 SELECT e.catalogue_id, e.category, e.election_date,
                        e.source_file, e.result_type, e.round,
-                       e.municipality,
+                       e.municipality, e.region, e.province,
                        COALESCE(e.college, '') AS college,
                        COALESCE(e.constituency, '') AS constituency,
                        MAX(e.electors) AS electors,
@@ -1686,10 +1671,9 @@ class Database:
                     OR e.municipality_key IN ({legacy_placeholders})
                 )
                   AND e.category IN ({placeholders})
-                  {geography_clause}
                 GROUP BY e.catalogue_id, e.category, e.election_date,
                          e.source_file, e.result_type, e.round,
-                         e.municipality,
+                         e.municipality, e.region, e.province,
                          COALESCE(e.college, ''),
                          COALESCE(e.constituency, '')
                 ORDER BY e.election_date, e.category, e.source_file,
@@ -1700,7 +1684,6 @@ class Database:
                     f"{municipality_key}_%",
                     *legacy_keys,
                     *reference_categories,
-                    *geography_parameters,
                 ),
             ).fetchall()
 
@@ -1708,6 +1691,10 @@ class Database:
         for unit in units:
             canonical = canonical_municipality(unit["municipality"])
             if slug(canonical or "") != municipality_key:
+                continue
+            if not geography_matches(
+                unit, province=province, region=region, constituency=constituency
+            ):
                 continue
             key = (
                 unit["catalogue_id"],
@@ -2022,30 +2009,13 @@ class Database:
         constituency: str | None = None,
     ) -> dict[str, Any] | None:
         """Return one local election layer without rebuilding adjacent history."""
-        municipality_key = slug(municipality)
-        legacy_keys = (
-            f"parte_di_comune_{municipality_key}",
-            f"parte_di_comune_di_{municipality_key}",
-            f"parte_del_comune_di_{municipality_key}",
-        )
-        if municipality_key == "reggio_calabria":
-            legacy_keys = (
-                *legacy_keys,
-                "reggio_di_calabria",
-                "parte_di_comune_reggio_di_calabria",
-                "parte_del_comune_di_reggio_di_calabria",
-            )
+        municipality_key = slug(canonical_municipality(municipality) or municipality)
+        legacy_keys = municipality_key_variants(municipality)
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
-        geography_clause, geography_parameters = _geography_filter(
-            province=province,
-            region=region,
-            constituency=constituency,
-            prefix="e.",
-        )
         with closing(self.connect()) as connection:
             units = connection.execute(
                 f"""SELECT e.catalogue_id, e.source_file, e.result_type,
-                           e.round, e.municipality,
+                           e.round, e.municipality, e.region, e.province,
                            COALESCE(e.college, '') AS college,
                            COALESCE(e.constituency, '') AS constituency,
                            MAX(e.electors) AS electors,
@@ -2058,9 +2028,8 @@ class Database:
                            OR e.municipality_key LIKE ?
                            OR e.municipality_key IN ({legacy_placeholders})
                        )
-                       {geography_clause}
-                     GROUP BY e.catalogue_id, e.source_file, e.result_type,
-                              e.round, e.municipality,
+                          GROUP BY e.catalogue_id, e.source_file, e.result_type,
+                              e.round, e.municipality, e.region, e.province,
                               COALESCE(e.college, ''),
                               COALESCE(e.constituency, '')
                      ORDER BY e.source_file, e.result_type, e.round, college""",
@@ -2070,7 +2039,6 @@ class Database:
                     municipality_key,
                     f"{municipality_key}_%",
                     *legacy_keys,
-                    *geography_parameters,
                 ),
             ).fetchall()
 
@@ -2078,6 +2046,10 @@ class Database:
         for unit in units:
             canonical = canonical_municipality(unit["municipality"])
             if slug(canonical or "") != municipality_key:
+                continue
+            if not geography_matches(
+                unit, province=province, region=region, constituency=constituency
+            ):
                 continue
             key = (
                 unit["catalogue_id"],
@@ -2148,26 +2120,9 @@ class Database:
         constituency: str | None = None,
     ) -> list[dict[str, Any]]:
         """Aggregate one selected result layer across municipality fragments."""
-        municipality_key = slug(municipality)
-        legacy_keys = (
-            f"parte_di_comune_{municipality_key}",
-            f"parte_di_comune_di_{municipality_key}",
-            f"parte_del_comune_di_{municipality_key}",
-        )
-        if municipality_key == "reggio_calabria":
-            legacy_keys = (
-                *legacy_keys,
-                "reggio_di_calabria",
-                "parte_di_comune_reggio_di_calabria",
-                "parte_del_comune_di_reggio_di_calabria",
-            )
+        municipality_key = slug(canonical_municipality(municipality) or municipality)
+        legacy_keys = municipality_key_variants(municipality)
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
-        geography_clause, geography_parameters = _geography_filter(
-            province=province,
-            region=region,
-            constituency=constituency,
-            prefix="",
-        )
         round_clause = ""
         round_parameters: list[int] = []
         if round_number is not None:
@@ -2176,7 +2131,8 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 f"""
-                SELECT municipality, subject, subject_key, votes
+                SELECT municipality, region, province, constituency,
+                       subject, subject_key, votes
                 FROM election_results
                 WHERE (
                     municipality_key = ?
@@ -2188,7 +2144,6 @@ class Database:
                   AND source_file = ?
                   AND result_type = ?
                   {round_clause}
-                  {geography_clause}
                 ORDER BY subject, municipality
                 """,
                 (
@@ -2200,7 +2155,6 @@ class Database:
                     source_file,
                     result_type,
                     *round_parameters,
-                    *geography_parameters,
                 ),
             ).fetchall()
 
@@ -2208,6 +2162,10 @@ class Database:
         for row in rows:
             canonical = canonical_municipality(row["municipality"])
             if slug(canonical or "") != municipality_key:
+                continue
+            if not geography_matches(
+                row, province=province, region=region, constituency=constituency
+            ):
                 continue
             key = row["subject_key"] or slug(row["subject"])
             total = totals.setdefault(

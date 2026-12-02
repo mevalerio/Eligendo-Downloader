@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .electoral_laws import DistrictMapVersion, district_map_for
-from .utils import slug
+from .utils import place_key
 
 REGISTRY_DIR = Path(__file__).with_name("district_maps")
 REGISTRY_FIELDS = (
@@ -56,14 +56,9 @@ def registry_table(category: str, year: int) -> tuple[DistrictMapVersion, str] |
     return None
 
 
-# Constituency labels that changed between elections under the same map.
-GEOGRAPHY_ALIASES = {"abruzzi": "abruzzo"}
-
-
 def _key(value: str | None) -> str:
-    """Compare bilingual names ("ALDINO/ALDEIN", "TRENTINO-ALTO ADIGE/SUDTIROL") by the Italian part."""
-    key = slug((value or "").split("/")[0])
-    return GEOGRAPHY_ALIASES.get(key, key)
+    """Compare bilingual names ("ALDINO/ALDEIN") and renamed labels ("ABRUZZI") alike."""
+    return place_key(value)
 
 
 def _registry_index(table: str) -> dict[tuple[str, str], set[int]]:

@@ -87,6 +87,7 @@ class OfficialPartyComparison(BaseModel):
         "missing_local",
         "missing_official",
     ]
+    abbinamento: Literal["name", "abbreviation"] = "name"
 
 
 class OfficialMunicipalityVerificationResponse(BaseModel):
@@ -108,6 +109,7 @@ class OfficialMunicipalityVerificationResponse(BaseModel):
         "local_data_missing",
     ]
     riepilogo: list[OfficialValueComparison]
+    voti_validi_base: str | None = None
     partiti_confrontati: int
     partiti_coincidenti: int
     partiti_non_coincidenti: int

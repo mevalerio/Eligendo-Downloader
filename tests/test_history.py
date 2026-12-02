@@ -1490,3 +1490,71 @@ def test_rome_completeness_needs_closure_and_legal_count(tmp_path, monkeypatch) 
     finally:
         registry_rows.cache_clear()
     service.close()
+
+
+def test_two_ballot_page_compares_lists_and_pairs_abbreviations(tmp_path, monkeypatch) -> None:
+    """Regional 1995: lists and president on one page; Open Data abbreviates a list."""
+    database = Database(tmp_path / "regional.sqlite3")
+    rows = [
+        source_row(
+            {"lista": party, "voti_lista": str(votes), "elettori": "18022", "votanti": "14637"},
+            row_number=2 + index,
+            region="EMILIA-ROMAGNA",
+            province="REGGIO EMILIA",
+            municipality="ALBINEA",
+        )
+        for index, (party, votes) in enumerate((("PDS", 6000), ("FED.DEI VERDI", 784), ("FORZA ITALIA", 4000)))
+    ]
+    database.replace_archive(entry("regionali", date(1995, 4, 23), "regionali-19950423.zip"), sha256="r", rows=rows)
+    service = EligendoService(_settings(tmp_path, "regional.sqlite3"), database)
+    page = PageResult(
+        source_url="https://elezionistorico.interno.gov.it/index.php?tpel=R&albinea",
+        retrieved_at=datetime.now(timezone.utc),
+        election=ElectionInfo(code="R", name="Regionali", date=date(1995, 4, 23)),
+        geography=Geography(regione="EMILIA-ROMAGNA", provincia="REGGIO NELL'EMILIA", comune="ALBINEA"),
+        summary={"elettori": 18022, "votanti": 14637},
+        records=[
+            ResultRecord(record_type="candidate", name="CANDIDATO A", votes=7000),
+            ResultRecord(record_type="candidate", name="CANDIDATO B", votes=6007),
+            ResultRecord(record_type="list", name="PDS", votes=6000),
+            ResultRecord(record_type="list", name="FEDERAZIONE DEI VERDI", votes=784),
+            ResultRecord(record_type="list", name="FORZA ITALIA", votes=4000),
+            ResultRecord(record_type="total", name="TOTALE CANDIDATI", votes=13007),
+            ResultRecord(record_type="total", name="TOTALE LISTE", votes=10784),
+        ],
+    )
+
+    result = service.verify_official_page_results([page], store=False, complete_set=True)
+
+    assert result["stato"] == "exact_match"
+    assert result["voti_validi_base"] == "sum_of_list"
+    assert [row["ufficiale"] for row in result["riepilogo"]] == [18022, 14637, 10784]
+    verdi = next(row for row in result["partiti"] if row["partito_ufficiale"] == "FEDERAZIONE DEI VERDI")
+    assert verdi["partito_ricostruito"] == "FED.DEI VERDI"
+    assert verdi["abbinamento"] == "abbreviation"
+    assert result["partiti_coincidenti"] == result["partiti_confrontati"] == 3
+    service.close()
+
+
+def test_open_data_without_province_is_matched_on_region(tmp_path) -> None:
+    """Regional 2024 (Liguria): Open Data leaves the province empty."""
+    database = Database(tmp_path / "liguria.sqlite3")
+    rows = [
+        source_row(
+            {"lista": "LISTA A", "voti_lista": "100", "elettori": "300", "votanti": "200", "circoscrizione": "GENOVA"},
+            region="LIGURIA",
+            province=None,
+            municipality="ARENZANO",
+        )
+    ]
+    database.replace_archive(entry("regionali", date(2024, 10, 27), "regionali-20241027.zip"), sha256="l", rows=rows)
+    layer = database.municipality_election_layer(
+        municipality="ARENZANO", category="regionali", election_date=date(2024, 10, 27),
+        province="GENOVA", region="LIGURIA", constituency="GENOVA",
+    )
+    assert layer is not None and layer["aventi_diritto"] == 300
+    other = database.municipality_election_layer(
+        municipality="ARENZANO", category="regionali", election_date=date(2024, 10, 27),
+        province="GENOVA", region="PIEMONTE",
+    )
+    assert other is None

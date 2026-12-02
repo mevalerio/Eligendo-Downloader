@@ -1,4 +1,4 @@
-from app.utils import canonical_municipality
+from app.utils import abbreviates, canonical_municipality, municipality_key_variants, place_key
 
 
 def test_canonical_municipality_reunites_split_city_labels() -> None:
@@ -15,3 +15,26 @@ def test_canonical_municipality_reunites_split_city_labels() -> None:
 def test_canonical_municipality_keeps_similar_names_apart() -> None:
     assert canonical_municipality("VERONELLA") == "VERONELLA"
     assert canonical_municipality("ROMANO CANAVESE") == "ROMANO CANAVESE"
+
+
+def test_place_key_merges_label_variants() -> None:
+    assert place_key("REGGIO NELL'EMILIA") == place_key("REGGIO EMILIA") == place_key("REGGIO NELL' EMILIA")
+    assert place_key("REGGIO DI CALABRIA") == place_key("Reggio Calabria")
+    assert place_key("TRENTINO-ALTO ADIGE/SÜDTIROL") == place_key("TRENTINO-ALTO ADIGE/S_DTIROL")
+    assert place_key("ABRUZZI") == place_key("ABRUZZO")
+    assert place_key("GENOVA") != place_key("GENOVA - CENTRO")
+
+
+def test_municipality_key_variants_include_aliases() -> None:
+    assert canonical_municipality("IONADI") == canonical_municipality("JONADI") == "JONADI"
+    assert {"jonadi", "ionadi"} <= set(municipality_key_variants("JONADI"))
+    assert "parte_del_comune_di_roma" in municipality_key_variants("ROMA")
+    assert "reggio_di_calabria" in municipality_key_variants("REGGIO CALABRIA")
+
+
+def test_abbreviates_pairs_only_abbreviated_names() -> None:
+    assert abbreviates("FED.DEI VERDI", "FEDERAZIONE DEI VERDI")
+    assert abbreviates("LEGA D'AZIONE MERID.", "LEGA D'AZIONE MERIDIONALE")
+    assert not abbreviates("PDS", "PDS")
+    assert not abbreviates("FORZA ITALIA", "ALLEANZA NAZIONALE")
+    assert not abbreviates("LISTA A", "LISTA A B")

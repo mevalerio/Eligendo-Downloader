@@ -26,7 +26,7 @@ from .schemas import (
     PageResult,
 )
 from .scraper import parse_page_html
-from .utils import canonical_municipality, slug
+from .utils import abbreviates, canonical_municipality, slug
 
 
 OFFICIAL_PAGE_CATEGORIES = {
@@ -162,12 +162,9 @@ class EligendoService:
                 "The official page must identify a province, region, or "
                 "constituency for a safe comparison."
             )
-        # Chamber pages for 1994-2001 publish only the constituency.
-        constituency = (
-            None
-            if page.geography.provincia or page.geography.regione
-            else page.geography.circoscrizione
-        )
+        # The most specific level both sides publish decides the match; Chamber
+        # pages for 1994-2001 publish only the constituency.
+        constituency = page.geography.circoscrizione
         for component in pages[1:]:
             component_category = OFFICIAL_PAGE_CATEGORIES.get(
                 (component.election.code or "").upper()
@@ -247,7 +244,15 @@ class EligendoService:
             and record.round in (None, 1)
             and record.votes is not None
         ]
-        if total_records:
+        ballots = {key[0] for key in official_results if key[2] in (-1, 1)} & {"list", "candidate"}
+        if len(ballots) > 1:
+            # Two ballots on one page (list vote and president, mayor or
+            # single-member candidate): the page totals mix both, so compare
+            # like with like, the summed votes of the ballot being compared.
+            official_valid_votes = sum(int(subject["votes"]) for subject in official_subjects.values())
+            valid_votes_basis = f"sum_of_{comparison_result_type}"
+        elif total_records:
+            valid_votes_basis = "page_total"
             official_valid_votes = sum(total_records)
         else:
             fallback_type = next(
@@ -261,6 +266,7 @@ class EligendoService:
                 ),
                 comparison_result_type,
             )
+            valid_votes_basis = f"sum_of_{fallback_type}"
             official_valid_votes = sum(
                 int(row["voti"])
                 for key, row in official_results.items()
@@ -320,10 +326,30 @@ class EligendoService:
             ),
         ]
 
+        # Pair lists whose names differ only by abbreviation ("FED.DEI VERDI" and
+        # "FEDERAZIONE DEI VERDI"), so a vote difference shows as a difference
+        # rather than as two missing lists. Only one-to-one pairings are kept.
+        pairs: list[tuple[str, str]] = []
+        only_official = sorted(official_subjects.keys() - local_lists.keys())
+        only_local = sorted(local_lists.keys() - official_subjects.keys())
+        for official_key in only_official:
+            candidates = [
+                local_key for local_key in only_local
+                if abbreviates(str(official_subjects[official_key]["name"]), str(local_lists[local_key]["subject"]))
+            ]
+            rivals = [
+                other for other in only_official
+                if candidates and abbreviates(str(official_subjects[other]["name"]), str(local_lists[candidates[0]]["subject"]))
+            ]
+            if len(candidates) == 1 and rivals == [official_key]:
+                pairs.append((official_key, candidates[0]))
+        paired_local = {local_key: official_key for official_key, local_key in pairs}
+        paired_official = {official_key: local_key for official_key, local_key in pairs}
+
         parties: list[dict[str, object]] = []
-        for key in sorted(official_subjects.keys() | local_lists.keys()):
+        for key in sorted((official_subjects.keys() | local_lists.keys()) - paired_local.keys()):
             official = official_subjects.get(key)
-            local = local_lists.get(key)
+            local = local_lists.get(paired_official.get(key, key))
             official_votes = int(official["votes"]) if official else None
             local_votes = int(local["votes"]) if local else None
             if official is None:
@@ -356,6 +382,7 @@ class EligendoService:
                     "scarto": difference,
                     "scarto_relativo": round(relative, 8) if relative is not None else None,
                     "stato": party_status,
+                    "abbinamento": "abbreviation" if key in paired_official else "name",
                 }
             )
 
@@ -446,6 +473,7 @@ class EligendoService:
             "tolleranza_relativa": relative_tolerance,
             "stato": status,
             "riepilogo": comparisons,
+            "voti_validi_base": valid_votes_basis,
             "partiti_confrontati": len(parties),
             "partiti_coincidenti": party_matches,
             "partiti_non_coincidenti": party_mismatches,

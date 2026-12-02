@@ -49,6 +49,13 @@ HISTORICALLY_SPLIT_MUNICIPALITIES = (
 # Official alternative names; Open Data uses both for Reggio Calabria (1994-1996).
 MUNICIPALITY_ALIASES = {
     "reggio di calabria": "REGGIO CALABRIA",
+    "ionadi": "JONADI",  # Open Data spells the Calabrian municipality both ways
+}
+# Province, region and constituency labels that name the same place.
+PLACE_ALIASES = {
+    "reggio_nell_emilia": "reggio_emilia",
+    "reggio_di_calabria": "reggio_calabria",
+    "abruzzi": "abruzzo",
 }
 
 
@@ -119,3 +126,44 @@ def parse_date(value: str) -> date:
         except ValueError:
             continue
     raise ValueError(f"Invalid date: {value!r}")
+
+
+def place_key(value: str | None) -> str:
+    """Normalise a province, region or constituency label for comparison.
+
+    Bilingual labels compare by their Italian part ("TRENTINO-ALTO ADIGE/SUDTIROL"),
+    which also absorbs garbled characters in the German part, and known
+    alternative names are merged ("REGGIO NELL'EMILIA" and "REGGIO EMILIA").
+    """
+    key = slug((value or "").split("/")[0])
+    return PLACE_ALIASES.get(key, key)
+
+
+def municipality_key_variants(municipality: str) -> tuple[str, ...]:
+    """Stored municipality keys that may hold rows of one canonical municipality."""
+    canonical = slug(canonical_municipality(municipality) or municipality)
+    names = {canonical} | {
+        slug(alias) for alias, target in MUNICIPALITY_ALIASES.items() if slug(target) == canonical
+    }
+    variants = set(names)
+    for name in names:
+        variants |= {
+            f"parte_di_comune_{name}",
+            f"parte_di_comune_di_{name}",
+            f"parte_del_comune_di_{name}",
+        }
+    return tuple(sorted(variants))
+
+
+def abbreviates(first: str, second: str) -> bool:
+    """Whether two list names are one name with some words abbreviated.
+
+    "FED.DEI VERDI" and "FEDERAZIONE DEI VERDI", or "LEGA D'AZIONE MERID." and
+    "LEGA D'AZIONE MERIDIONALE": the same number of words, each word of one
+    being the start of the corresponding word of the other.
+    """
+    a = re.findall(r"\w+", first.upper())
+    b = re.findall(r"\w+", second.upper())
+    if not a or len(a) != len(b) or a == b:
+        return False
+    return all(x.startswith(y) or y.startswith(x) for x, y in zip(a, b))
