@@ -75,25 +75,42 @@ or either fallback adjacent same-chamber ratio, falls outside the tolerance.
 Arithmetic contradictions, such as result votes above voters or electors,
 remain invalid regardless of the temporal comparison.
 
-## College composition registry (1994-2001)
+## College composition registries
 
-`app/district_maps/<district_map_version>.csv` lists, for one map version,
-every college and the municipalities, city zones, or described parts of a city
-that compose it. It is the legal reference for how many college pieces a
-municipality should have. Tables exist for
-`camera-mattarellum-1993-corrected` (475 colleges, 8,650 entries) and
-`senato-mattarellum-1993-corrected` (232 colleges, 8,480 entries). Unresolved
-entries (44 and 80) keep their OCR text for review.
+`app/district_maps/` lists, for each covered map version, every single-member
+college and the municipalities, city zones, or described parts of a city that
+compose it. It is the legal reference for how many college pieces a
+municipality should have and in which colleges they lie.
+
+| Table | Elections | Colleges | Source |
+|---|---|---|---|
+| `camera-mattarellum-1993-corrected.csv` | Chamber 1994-2001 | 475 | Legislative Decree 536/1993, OCR of the scanned Gazzetta |
+| `senato-mattarellum-1993-corrected.csv` | Senate 1994-2001 | 232 | Legislative Decree 535/1993, OCR of the scanned Gazzetta |
+| `parliament-rosatellum-2020--camera.csv` | Chamber 2022 onwards | 147 | Ministry Open Data list `elenco-collegi-comuni-camera.csv` |
+| `parliament-rosatellum-2020--senato.csv` | Senate 2022 onwards | 74 | Ministry Open Data list `elenco-collegi-comuni-senato.csv` |
+
+A map version shared by both chambers has one table per chamber
+(`<version>--<chamber>.csv`). The 2018 map (Legislative Decree 189/2017) and
+the 1948-1992 Senate colleges have no table yet; their checks report
+`not_available`.
 
 | Column | Definition |
 |---|---|
-| `geography` | Chamber constituency or Senate region, with the Open Data label |
-| `college` | College number, the same numbering as the website's `lev2` code |
-| `municipality` | Canonical municipality; empty when the OCR'd name could not be resolved safely |
-| `entry_type` | `whole` (a municipality), `zone` (a zone of a split city, e.g. `RM-MONTI`), or `described_part` (part of a city defined by street boundaries or prose) |
-| `entry_text` | Zone name, or the boundary description |
-| `source_page` | Printed page of the Gazzetta supplement |
+| `geography` | Chamber constituency or Senate region |
+| `college` | Single-member college number within the geography: the website's `lev2` code in 1994-2001, the `U01`... number of the college label in 2022 |
+| `municipality` | Canonical municipality; bilingual names keep the Italian part. Empty when an OCR'd name could not be resolved safely |
+| `entry_type` | `whole`, `zone` (a zone of a split city, e.g. `RM-MONTI`, or one of several colleges of a 2022 city), or `described_part` (part of a city defined by street boundaries or prose) |
+| `entry_text` | Zone name, boundary description, or 2022 college label |
+| `source_page` | Printed page of the 1993 Gazzetta supplement |
 | `ocr_text`, `match_score` | Original OCR text and the name-match confidence, for review |
+| `province` | Province code (2022 tables) |
+| `correction` | Why an entry differs from its OCR reading, with the evidence |
+
+Matching compares names and geographies by their Italian part
+(`ALDINO/ALDEIN`, `TRENTINO-ALTO ADIGE/SUDTIROL`), and treats the 1994
+`ABRUZZI` and 2001 `ABRUZZO` constituency labels as one.
+
+### 1993 tables
 
 The decrees were published as a scanned supplement without a text layer
 (S.O. 120, GU 302, 27 December 1993). `scripts/extract_district_maps_1993.py`
@@ -101,25 +118,25 @@ rebuilds the tables with Tesseract: it reads the college-number column
 separately, uses the table layout (number column, vertical gaps, page-top
 number repeats) to find colleges, assigns each section to a constituency or
 region by the municipalities it lists, and resolves OCR'd names against the
-1994 Open Data names, leaving ambiguous matches empty. Re-run it with:
+1994 Open Data names, leaving ambiguous matches empty. Zones are assigned to
+the city their province code or prefix names (`PD-ARCELLA` is Padova, even
+where Padova is a single Senate college). Re-run it with:
 
 ```powershell
 python scripts/extract_district_maps_1993.py ocr --pdf gu1993.pdf --work work
 python scripts/extract_district_maps_1993.py build --work work --database $env:LOCALAPPDATA\Eligendo\eligendo.sqlite3
 ```
 
-Validation against the 1994 Chamber website pages (constituency, `lev2`,
-municipality for 8,191 pages):
+Entries checked against the scan and corrected (`ENTRY_CORRECTIONS`):
 
-- every constituency has the same number of colleges as Open Data;
-- 28 of 30 municipalities with several colleges have exactly the website's
-  college set, including Rome (1-24), Naples (1-9), Milan (1-11) and Turin
-  (1-8); the exceptions are an OCR tie for TAINO and Palermo, below;
-- about 1% of municipality-college pairs still differ, mostly short names the
-  OCR garbled. For the Senate, 160 of 232 colleges match Open Data membership
-  exactly and 61 more differ by at most two unresolved names.
+| Chamber | Geography | College | OCR | Printed | Municipality |
+|---|---|---:|---|---|---|
+| Chamber | LOMBARDIA 2 | 12 | TINO | CINO | CINO |
+| Chamber | LOMBARDIA 2 | 12 | CORTENUVA | CORTENOVA | CORTENOVA (Lecco area) |
+| Chamber | LOMBARDIA 2 | 19 | CORTENOVA | CORTENOVA | **CORTENUOVA**: decree misprint; the college is Treviglio (Bergamo) |
+| Senate | PIEMONTE | 6 | BRUNO | BRUINO | BRUINO (Turin area) |
 
-The printed supplement contains defects that the extractor handles explicitly:
+The printed supplement also contains layout defects handled explicitly:
 
 - Chamber PIEMONTE 2: the page after college 2 restarts with "1" and prints
   "2" again; the January 1994 errata assigns these entries to college 2;
@@ -130,6 +147,34 @@ The printed supplement contains defects that the extractor handles explicitly:
   its number (`FORCED_STARTS` in the extractor);
 - Chamber CAMPANIA 2: the Salerno colleges (printed page 296) are set in a
   different typeface and described in prose.
+
+### 2020 tables
+
+`scripts/import_district_maps_2020.py` downloads the two official lists and
+writes the tables; a municipality listed in several colleges is a split city
+(Chamber: Rome 1-7, Milan 7-9, Genoa, Naples, Palermo and Turin in two each;
+Senate: Rome 2-4, Milan and Genoa). The lists are a later edition that already
+names the municipalities merged in 2023-2024 (for example "Bardello con
+Malgesso e Bregano"), so a few 2022 municipalities are not found.
+
+### Validation against the website pages
+
+`python scripts/check_completeness.py` recomputes, from the stored website
+pages, each municipality's colleges and compares them with the tables:
+
+| Election | Agree | Not in table | Differ |
+|---|---:|---:|---:|
+| Chamber 1994 | 8,029 | 73 | 1 (Palermo) |
+| Chamber 1996 | 8,004 | 96 | 1 (Cortenova) |
+| Chamber 2001 | 8,006 | 90 | 2 (Cortenova, Venice) |
+| Chamber 2022 | 7,810 | 20 | 0 |
+| Senate 1994 | 8,007 | 94 | 0 |
+| Senate 1996 | 7,991 | 110 | 0 |
+| Senate 2001 | 7,994 | 105 | 0 |
+| Senate 2022 | 7,529 | 19 | 0 |
+
+Every split city agrees except the three listed, which are source problems
+described in the [split-municipality audit](SPLIT_MUNICIPALITY_AUDIT.md).
 
 ## Major-city sense check
 

@@ -160,6 +160,18 @@ The registry exposed these source problems in the 1994 Chamber election:
   electors (147,494 in all); Open Data gives the second piece 147,494, so the
   reconstruction (245,741) does not match the website and is reported as
   `mismatch` (1996: 149,161 for both pieces).
+- Venice, Chamber 2001: the 1993 decree places part of Venice in college 6
+  (San Dona di Piave), and the 1994 and 1996 website pages show it (9,162 and
+  9,985 electors). In 2001 the piece is missing from both the website and Open
+  Data, so Venice has three pieces and 242,334 electors; its Senate/Camera
+  elector ratio rises from 0.898 (1996) to 0.933 (2001). The legal piece count
+  reports `mismatch`.
+- Cortenova and Cortenuova, Chamber 1996 and 2001: the decree misprints
+  Cortenuova (Bergamo, Treviglio college 19) as CORTENOVA, and the 1996 and
+  2001 website pages and Open Data copy the misprint. Two municipalities are
+  therefore merged under CORTENOVA in those elections; in 1994 the website
+  labels them correctly. The legal piece count reports `mismatch`
+  (law: college 12; pages: 12 and 19).
 - Rome's 1996 Senate/Camera elector ratio of 0.942 reported earlier omitted the
   Ciampino and Fiumicino pieces, labelled `parte del comune di Roma` in 1996.
   With all 24 pieces Rome has 2,307,090 Camera electors and a ratio of 0.885,

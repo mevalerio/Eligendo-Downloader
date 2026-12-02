@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from app import district_registry
-from app.district_registry import REGISTRY_FIELDS, legal_colleges, registry_rows
+from app.district_registry import REGISTRY_FIELDS, legal_colleges, page_college_number, registry_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
@@ -84,7 +84,7 @@ def test_extractor_classifies_decree_entries() -> None:
 def test_extractor_reads_prose_colleges() -> None:
     salerno = [
         (296, "Comprende i seguenti comuni: Baronissi, Bracigliano,"),
-        (296, "Calvanico, Pellezzano e San Mango Piemonte nonchè parte del"),
+        (296, "Calvanico, Pellezzano e San Mango Piemonte nonchÃ¨ parte del"),
         (296, "territorio del comune di Salerno, delimitata come segue: confine"),
     ]
     entries = extractor.college_entries(salerno, 296)
@@ -102,3 +102,59 @@ def test_extractor_name_matching_prefers_edits_and_refuses_ties() -> None:
     assert extractor.match_name("DUNE", names) == ("DUNO", 0.75)
     assert extractor.match_name("BARANO", names)[0] is None
     assert extractor.match_name("MADONE", names) == ("MADONE", 1.0)
+
+
+def test_1993_registry_carries_scan_checked_corrections() -> None:
+    camera = _colleges("camera-mattarellum-1993-corrected")
+    senate = _colleges("senato-mattarellum-1993-corrected")
+    assert camera[("LOMBARDIA 2", "CINO")] == {12}
+    assert camera[("LOMBARDIA 2", "CORTENOVA")] == {12}
+    # The decree prints CORTENOVA in college 19; the municipality is Cortenuova (BG).
+    assert camera[("LOMBARDIA 2", "CORTENUOVA")] == {19}
+    assert camera[("LOMBARDIA 2", "TAINO")] == {4}
+    assert senate[("PIEMONTE", "BRUINO")] == {6}
+    assert senate[("PIEMONTE", "BRUNO")] == {15}
+
+
+def test_1993_registry_assigns_one_piece_cities_their_own_zones() -> None:
+    senate = _colleges("senato-mattarellum-1993-corrected")
+    # Padova's PD- zones (college 9) and Taranto's TA- zones (college 10) are one
+    # Senate college each; they must not fall to the region's split city.
+    assert senate[("VENETO", "PADOVA")] == {9}
+    assert senate[("VENETO", "VENEZIA")] == {1, 2}
+    assert senate[("VENETO", "VERONA")] == {16}
+    assert senate[("PUGLIA", "TARANTO")] == {10}
+    assert senate[("PUGLIA", "BARI")] == {1, 2}
+    assert senate[("EMILIA-ROMAGNA", "RIMINI")] == {15}
+    assert senate[("EMILIA-ROMAGNA", "BOLOGNA")] == {6, 7}
+
+
+def test_2020_registry_from_official_lists() -> None:
+    camera = _colleges("parliament-rosatellum-2020--camera")
+    senate = _colleges("parliament-rosatellum-2020--senato")
+    assert len({key[0] + str(c) for key, cs in camera.items() for c in cs}) == 147
+    assert len({key[0] + str(c) for key, cs in senate.items() for c in cs}) == 74
+    assert camera[("LAZIO 1", "ROMA")] == set(range(1, 8))
+    assert camera[("LOMBARDIA 1", "MILANO")] == {7, 8, 9}
+    assert senate[("LAZIO", "ROMA")] == {2, 3, 4}
+    roma = legal_colleges(category="camera", year=2022, municipality="ROMA", geography="LAZIO 1")
+    assert roma["mappa_collegi_versione"] == "parliament-rosatellum-2020"
+    assert roma["collegi"] == list(range(1, 8))
+    assert legal_colleges(category="senato", year=2022, municipality="ROMA", geography="LAZIO")["collegi"] == [2, 3, 4]
+
+
+def test_registry_matches_bilingual_names_and_renamed_constituencies() -> None:
+    bolzano = legal_colleges(
+        category="camera", year=2022, municipality="BOLZANO/BOZEN", geography="TRENTINO-ALTO ADIGE/SUDTIROL"
+    )
+    assert bolzano["collegi"]
+    # 2001 pages say ABRUZZO for the constituency the 1993 decree calls ABRUZZI.
+    assert legal_colleges(category="camera", year=2001, municipality="AVEZZANO", geography="ABRUZZO")["collegi"]
+
+
+def test_page_college_number_reads_each_map_numbering() -> None:
+    assert page_college_number("camera", 1994, None, {"lev2": "12"}) == 12
+    label = "PIEMONTE 1 - U02 (TORINO: CIRCOSCRIZIONE 3 - SAN PAOLO - CENISIA)"
+    assert page_college_number("camera", 2022, label, {"lev2": "1", "lev3": "2"}) == 2
+    assert page_college_number("camera", 2018, "03 TORINO - ZONA STATISTICA 48", {"lev3": "3"}) == 3
+    assert page_college_number("camera", 1958, None, {"lev2": "4"}) is None

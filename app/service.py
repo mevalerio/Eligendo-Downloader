@@ -14,7 +14,7 @@ from .archive import parse_zip_archive
 from .catalogue import CATALOGUE_URL, catalogue_matches, parse_catalogue_html
 from .config import Settings
 from .database import Database
-from .district_registry import legal_colleges
+from .district_registry import legal_colleges, page_college_number
 from .electoral_laws import DISTRICT_MAP_VERSIONS, ELECTORAL_LAWS, LAW_BY_ID
 from .history import ELECTION_CATEGORIES
 from .http_client import Download, SafeHttpClient
@@ -519,13 +519,16 @@ class EligendoService:
             municipality=municipality,
             geography=geography,
         )
-        website = sorted(
-            {
-                int(component.geography.query_codes["lev2"])
-                for component in pages
-                if str(component.geography.query_codes.get("lev2", "")).isdigit()
-            }
-        )
+        numbers = [
+            page_college_number(
+                category,
+                component.election.date.year,
+                component.geography.collegio,
+                component.geography.query_codes,
+            )
+            for component in pages
+        ]
+        website = sorted({number for number in numbers if number is not None})
         if legal is None:
             return {"stato": "not_available", "collegi_pagine": website}
         legal_set = legal["collegi"]

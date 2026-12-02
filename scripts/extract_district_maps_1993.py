@@ -71,6 +71,18 @@ FORCED_STARTS = {
     # without its number. Website and Open Data both start college 4 at CASTROREALE.
     ("camera", 321, "CASTROREALE"),
 }
+# Entries the OCR resolved to the wrong municipality, checked against the scan:
+# (chamber, geography, college, OCR text) -> (municipality, reason).
+ENTRY_CORRECTIONS = {
+    ("camera", "LOMBARDIA 2", 12, "TINO"): ("CINO", "scan reads CINO (printed page 203)"),
+    ("camera", "LOMBARDIA 2", 12, "CORTENUVA"): ("CORTENOVA", "scan reads CORTENOVA, Lecco area (printed page 203)"),
+    ("camera", "LOMBARDIA 2", 19, "CORTENOVA"): (
+        "CORTENUOVA",
+        "decree misprint: printed CORTENOVA among Bergamo municipalities (Treviglio college, "
+        "printed page 206); the municipality is Cortenuova (BG), labelled so on the 1994 website",
+    ),
+    ("senato", "PIEMONTE", 6, "BRUNO"): ("BRUINO", "scan reads BRUINO, Turin area (printed page 12)"),
+}
 # Province codes that prefix the zones of a split city, e.g. "( RM-MONTI )".
 CITY_CODES = {
     "RM": "ROMA", "GE": "GENOVA", "NA": "NAPOLI", "PG": "PERUGIA", "PA": "PALERMO",
@@ -314,8 +326,8 @@ def college_entries(lines: list[tuple[int, str]], page: int) -> list[dict]:
         if len(name) < 2 or not mostly_upper(name):
             continue
         entry = {"kind": "whole", "name": name, "raw": line, "page": line_page}
-        # "PARMA-CIRC.1": a one-word city name joined to the zone without spaces.
-        named = re.match(r"^(?:\S{1,3}\s+)?([A-Z]{4,})-(\S.*)$", name)
+        # "PARMA-CIRC.1", "VERONA -ZONA AMM.15": a one-word city name joined to the zone.
+        named = re.match(r"^(?:\S{1,3}\s+)?([A-Z]{4,}) ?- ?(\S.*)$", name)
         # "FI EX-QUART.1": Florence's former quarters.
         coded = re.match(r"^([A-Z0-9]{2})\s+(EX-.+)$", name) or re.match(
             r"^(?:\S{1,3}\s+)?([A-Z0-9]{2})(?:\s*-\s*|\s+[^\w\s]\s+|\s+)([A-Z0-9'].+)$",
@@ -323,11 +335,18 @@ def college_entries(lines: list[tuple[int, str]], page: int) -> list[dict]:
         )
         # The decree brackets every zone of a large city: "( RM-MONTI )".
         bracketed = bool(re.match(r"^\s*[\(\{\[€<]", line)) or line.rstrip().endswith((")", "}", ">"))
+        entry["bracketed"] = bracketed
+        # A known province code wins over a name-like word: "RN BELLARIVA - MIRAMARE" is Rimini.
+        if named and coded and coded.group(1).translate(
+            str.maketrans({"8": "B", "0": "O", "1": "I", "5": "S"})
+        ) in CITY_CODES:
+            named = None
         if named:
             entry.update(kind="zone", prefix=named.group(1), zone=named.group(2))
         elif coded and (
             bracketed
             or re.match(r"^[A-Z0-9]{2}\s*(?:-|\W\s)", name)
+            or re.match(r"^[A-Z0-9]{2}\s+[^\w\s]\s", line.strip())  # "RN € CENTRO ...": bracket read as €
             or re.match(r"^\S{1,3}\s+[A-Z0-9]{2}-", name)  # "C RM-...": an OCR'd bracket
         ):
             entry.update(kind="zone", code=coded.group(1), zone=coded.group(2))
@@ -432,35 +451,35 @@ def build(chamber: str, tsv: Path, reference: dict[str, dict[str, set[str]]]) ->
         names = {normal(name): name for name in reference[geography]}
         split_cities = [name for name, colleges in reference[geography].items() if len(colleges) > 1]
         split_names = {normal(name): name for name in split_cities}
+        known = set(reference[geography])
         for college in section["colleges"]:
             college_city = None
             for entry in college_entries(college["lines"], college["page"]):
                 kind, municipality, score = entry["kind"], None, 0.0
                 if kind == "zone":
                     city = None
-                    zone_cities = list(split_cities)
                     if entry.get("prefix"):
                         city, prefix_score = match_name(entry["prefix"], split_names)
                         city = city if prefix_score >= 0.95 else None
                         # Zones of a city that Open Data shows in one piece
                         # (Senate 1994: "VERONA-ZONA AMM.1"); exact names only.
-                        exact = names.get(normal(entry["prefix"]))
-                        if city is None and exact:
-                            city = exact
-                            zone_cities.append(exact)
+                        city = city or names.get(normal(entry["prefix"]))
                     if city is None and entry.get("code"):
                         code = entry["code"].translate(str.maketrans({"8": "B", "0": "O", "1": "I", "5": "S"}))
-                        city = CITY_CODES.get(code)
-                        if code == "PO" and "PRATO" not in split_cities:
-                            city = "PADOVA"  # PD is often read as PO
+                        coded = CITY_CODES.get(code)
+                        if code == "PO" and coded not in known:
+                            coded = "PADOVA"  # PD is often read as PO
+                        # The coded city, split or not: Padova's PD- zones in the
+                        # Senate are one college, but still Padova's.
+                        city = coded if coded in known else None
                     # A hyphenated name such as PONT-CANAVESE is not a zone; only
-                    # bracketed or coded lines may inherit the college's city.
-                    if city not in split_cities and not entry.get("prefix"):
+                    # bracketed or unnamed lines inherit the college's city.
+                    if city is None and (entry.get("bracketed") or not entry.get("prefix")):
                         city = college_city
-                        if city not in split_cities:
+                        if city is None and not entry.get("code"):
                             coded_cities = [name for name in split_cities if name in CITY_CODES.values()]
                             city = coded_cities[0] if len(coded_cities) == 1 else None
-                    if city in zone_cities:
+                    if city in known:
                         college_city, municipality, score = city, city, 1.0
                     else:
                         kind = "whole"
@@ -471,6 +490,11 @@ def build(chamber: str, tsv: Path, reference: dict[str, dict[str, set[str]]]) ->
                     score = 1.0 if municipality and score >= 0.6 else 0.0
                 if municipality is None:
                     municipality, score = match_name(entry["name"], names)
+                correction = ENTRY_CORRECTIONS.get(
+                    (chamber, geography, college["number"], clean_name(entry["raw"]))
+                )
+                if correction:
+                    municipality, score = correction[0], 1.0
                 rows.append({
                     "map_version": CHAMBERS[chamber]["map_version"],
                     "geography": geography,
@@ -481,6 +505,7 @@ def build(chamber: str, tsv: Path, reference: dict[str, dict[str, set[str]]]) ->
                     "source_page": entry["page"] - PRINTED_PAGE_OFFSET,
                     "ocr_text": entry["raw"].strip(),
                     "match_score": round(score, 3),
+                    "correction": correction[1] if correction else "",
                 })
     return rows
 
