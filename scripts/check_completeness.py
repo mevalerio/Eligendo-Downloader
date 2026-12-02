@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.config import Settings  # noqa: E402
+from app.data_portability import working_database_path  # noqa: E402
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -214,7 +215,9 @@ def main() -> None:
     parser.add_argument("--csv", type=Path, help="write the per-election table to this file")
     args = parser.parse_args()
     settings = Settings.from_environment()
-    path = args.database or settings.database_path
+    path = working_database_path(args.database, settings.database_path)
+    if not path.exists():
+        raise SystemExit(f"No database at {path}; pass --database with the working copy.")
     print(f"database: {path} (read-only)")
     connection = connect(path)
     if args.offline:

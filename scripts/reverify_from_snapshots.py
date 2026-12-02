@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app.config import Settings  # noqa: E402
+from app.data_portability import working_database_path  # noqa: E402
 from app.database import Database, geography_municipality_key  # noqa: E402
 from app.label_corrections import page_municipality  # noqa: E402
 from app.schemas import PageResult  # noqa: E402
@@ -118,13 +119,18 @@ def main() -> None:
     parser.add_argument("--write", action="store_true", help="store the new results (default: report only)")
     args = parser.parse_args()
     settings = Settings.from_environment()
-    path = args.database or settings.database_path
+    path = working_database_path(args.database, settings.database_path)
+    if not path.exists():
+        raise SystemExit(f"No database at {path}; pass --database with the working copy.")
     database: Database = Database(path) if args.write else ReadOnlyDatabase(path)
     service = EligendoService(settings, database)
     print(f"database: {path} ({'writing' if args.write else 'read-only, report only'})")
     grand = Counter()
     try:
-        for category, election_date in elections(database, args.category, args.date):
+        selected = elections(database, args.category, args.date)
+        if not selected:
+            print("No stored website pages match; is this the working database? Pass --database to choose it.")
+        for category, election_date in selected:
             started = time.monotonic()
             before = stored_state(database, category, election_date)
             groups = grouped_pages(database, category, election_date)

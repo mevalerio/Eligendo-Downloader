@@ -176,3 +176,19 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def working_database_path(explicit: Path | None, configured: Path) -> Path:
+    """The database a maintenance script should open.
+
+    An explicit ``--database`` wins, then ``ELIGENDO_DATABASE_PATH``. Otherwise
+    the local working copy that ``scripts/run_portable.ps1`` restores and
+    updates (``%LOCALAPPDATA%/Eligendo/eligendo.sqlite3``) is used when present,
+    rather than the project's ``data/`` default.
+    """
+    if explicit is not None:
+        return explicit
+    if os.getenv("ELIGENDO_DATABASE_PATH"):
+        return configured
+    local = Path(os.getenv("LOCALAPPDATA", "")) / "Eligendo" / "eligendo.sqlite3"
+    return local if os.getenv("LOCALAPPDATA") and local.exists() else configured
