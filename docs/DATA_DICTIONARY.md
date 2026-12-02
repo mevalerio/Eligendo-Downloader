@@ -231,10 +231,11 @@ it with the selected local aggregation layer.
 | `tolleranza_relativa` | number | Allowed relative difference; default `0` |
 | `stato` | text | `exact_match`, `within_tolerance`, `mismatch`, or `local_data_missing` |
 | `riepilogo` | array | Official and reconstructed electors, voters, and valid votes, with differences |
+| `voti_validi_base` | text | Basis of the valid-votes figure: `page_total`, or `sum_of_list` (or another ballot) when the page carries two ballots |
 | `partiti_confrontati` | integer | Union of official and reconstructed party identifiers |
 | `partiti_coincidenti` | integer | Parties matching exactly or within the requested tolerance |
 | `partiti_non_coincidenti` | integer | Mismatched or missing parties |
-| `partiti` | array | Party-level official votes, reconstructed votes, differences, and status |
+| `partiti` | array | Party-level official votes, reconstructed votes, differences, status, and `abbinamento` (`name`, or `abbreviation` when the two sources abbreviate the list name differently) |
 | `completezza` | text | `complete` or `incomplete`; see the split-municipality audit |
 | `completezza_motivi` | array | Failed conditions: `piece_match`, `college_closure_fail`, `college_closure_not_available`, `legal_piece_count`, `page_set_not_declared_complete` |
 | `verifica_chiusura_collegi` | object | `stato` (`pass`, `fail`, `not_available`) and, per page, its parent college page and closure status |

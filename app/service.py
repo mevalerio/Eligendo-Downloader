@@ -18,6 +18,7 @@ from .district_registry import legal_colleges, page_college_number
 from .electoral_laws import DISTRICT_MAP_VERSIONS, ELECTORAL_LAWS, LAW_BY_ID
 from .history import ELECTION_CATEGORIES
 from .http_client import Download, SafeHttpClient
+from .label_corrections import page_municipality
 from .schemas import (
     ArchiveImportResult,
     CatalogueEntry,
@@ -150,7 +151,7 @@ class EligendoService:
             )
         # Split cities publish one page per college piece with labels such as
         # "Roma centro" or "Parte di Comune ROMA"; compare the parent municipality.
-        municipality = canonical_municipality(page.geography.comune)
+        municipality = page_municipality(category, page)
         if not municipality:
             raise ValueError("The official URL must identify one municipality.")
         if not (
@@ -173,9 +174,7 @@ class EligendoService:
                 raise ValueError("All official pages must use the same chamber.")
             if component.election.date != page.election.date:
                 raise ValueError("All official pages must use the same election date.")
-            if slug(canonical_municipality(component.geography.comune) or "") != slug(
-                municipality
-            ):
+            if slug(page_municipality(category, component) or "") != slug(municipality):
                 raise ValueError("All official pages must identify the same municipality.")
             if slug(component.geography.provincia or "") != slug(page.geography.provincia or ""):
                 raise ValueError("All official pages must identify the same province.")

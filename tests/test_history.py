@@ -1558,3 +1558,64 @@ def test_open_data_without_province_is_matched_on_region(tmp_path) -> None:
         province="GENOVA", region="PIEMONTE",
     )
     assert other is None
+
+
+def test_documented_label_correction_separates_cortenuova(tmp_path) -> None:
+    """1996: both sources label Cortenuova (Treviglio, college 19) as CORTENOVA."""
+    from app.label_corrections import page_municipality
+
+    database = Database(tmp_path / "cortenuova.sqlite3")
+    rows = [
+        source_row(
+            {"collegio": college, "lista": "LISTA A", "voti_lista": str(votes), "elettori": str(electors), "votanti": str(votes)},
+            row_number=2 + index,
+            region=None,
+            province=None,
+            municipality="CORTENOVA",
+            circoscrizione="LOMBARDIA 2",
+        )
+        for index, (college, electors, votes) in enumerate((("Morbegno", 1043, 800), ("Treviglio", 1216, 900)))
+    ]
+    database.replace_archive(entry("camera", date(1996, 4, 21), "camera-19960421.zip"), sha256="c", rows=rows)
+
+    lecco = database.municipality_election_layer(
+        municipality="CORTENOVA", category="camera", election_date=date(1996, 4, 21), constituency="LOMBARDIA 2")
+    bergamo = database.municipality_election_layer(
+        municipality="CORTENUOVA", category="camera", election_date=date(1996, 4, 21), constituency="LOMBARDIA 2")
+    assert (lecco["aventi_diritto"], lecco["parti_rilevate"]) == (1043, 1)
+    assert (bergamo["aventi_diritto"], bergamo["parti_rilevate"]) == (1216, 1)
+
+    page = _mattarellum_page(
+        "https://elezionistorico.interno.gov.it/index.php?tpel=C&lev2=19",
+        constituency="LOMBARDIA 2", label="CORTENOVA", college="19", electors=1216, voters=900,
+        parties=(("LISTA A", 900),),
+    ).model_copy(update={"election": ElectionInfo(code="C", name="Camera", date=date(1996, 4, 21))})
+    assert page_municipality("camera", page) == "CORTENUOVA"
+    college_12 = page.model_copy(update={"geography": page.geography.model_copy(
+        update={"query_codes": {"lev2": "12"}})})
+    assert page_municipality("camera", college_12) == "CORTENOVA"
+
+    database.seed_official_verification_queue(category="camera", election_date=date(1996, 4, 21))
+    _, queued = database.official_verification_queue(
+        category="camera", election_date=date(1996, 4, 21), status="pending", limit=10, offset=0)
+    assert sorted(row["comune"] for row in queued) == ["CORTENOVA", "CORTENUOVA"]
+
+
+def test_reseeding_the_queue_drops_stale_pending_items(tmp_path) -> None:
+    database = Database(tmp_path / "stale.sqlite3")
+    database.replace_archive(
+        entry("camera", date(1994, 3, 27), "camera-19940327.zip"),
+        sha256="s",
+        rows=[source_row({"lista": "LISTA A", "voti_lista": "10"}, region=None, province=None,
+                         municipality="CASTRO", circoscrizione="PUGLIA")],
+    )
+    with database.connect() as connection:
+        connection.execute(
+            """INSERT INTO official_verification_queue(category, election_date, round, municipality,
+                   municipality_key, updated_at) VALUES ('camera', '1994-03-27', -1, 'CASTRO', 'castro', 'x')""")
+        connection.commit()
+    database.seed_official_verification_queue(category="camera", election_date=date(1994, 3, 27))
+    count, queued = database.official_verification_queue(
+        category="camera", election_date=date(1994, 3, 27), status=None, limit=10, offset=0)
+    assert count == 1
+    assert queued[0]["circoscrizione"] == "PUGLIA"

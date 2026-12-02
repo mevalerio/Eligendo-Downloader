@@ -129,6 +129,47 @@ which describes its records as derived from ISTAT and Agenzia delle Entrate
 data. This is a secondary identification aid; Gazzetta Ufficiale and Ministry
 election files remain the authoritative electoral sources.
 
+## Matching a website page with Open Data
+
+The two sources often write the same place differently. A website page and the
+local Open Data rows are matched on the most specific geographic level both
+publish (province, else region, else constituency), compared after
+normalisation: apostrophes and spacing are ignored (`REGGIO NELL' EMILIA`),
+bilingual labels compare by their Italian part (`TRENTINO-ALTO ADIGE/SUDTIROL`,
+whose German part Open Data stores garbled), and recorded alternative names
+are merged (`REGGIO NELL'EMILIA`/`REGGIO EMILIA`, `REGGIO DI CALABRIA`/`REGGIO
+CALABRIA`, `ABRUZZI`/`ABRUZZO`). A source that leaves the province empty, as
+Open Data does for the 2024 Liguria regional election, is matched on its
+region. Municipality aliases (`IONADI`/`JONADI`) are searched under every
+stored spelling.
+
+Totals are compared like with like. On a page with two ballots (list vote and
+president, mayor or single-member candidate) the valid-votes check compares
+the summed list votes with the summed local list votes, not the sum of both
+page totals; `voti_validi_base` records which basis was used. Lists whose names
+differ only by abbreviation (`FED.DEI VERDI` and `FEDERAZIONE DEI VERDI`,
+`LEGA D'AZIONE MERID.` and `LEGA D'AZIONE MERIDIONALE`) are paired one to one
+and marked `abbinamento = abbreviation`, so a real vote difference appears as a
+difference instead of as two missing lists.
+
+`app/label_corrections.py` holds documented corrections of labels that are
+wrong in a way canonicalisation cannot catch, because the wrong label is itself
+a real municipality. The only entry is Cortenuova (Bergamo), printed as
+CORTENOVA in college 19 of the 1993 Chamber decree and copied by the 1996 and
+2001 sources; rows and pages of that college are counted as Cortenuova.
+
+## Checking completeness and re-verifying
+
+`python scripts/check_completeness.py` reports, read-only, whether every Open
+Data archive is imported, every election reconciled, every municipality
+verified (separating stale queue entries from real gaps), and whether split
+municipalities have the pieces the law assigns.
+
+`python scripts/reverify_from_snapshots.py` re-runs the verification on the
+website pages already stored, applying the current rules without contacting
+the website. It reports the changes by default and stores them only with
+`--write`; `--only-flagged` limits it to results that are not exact matches.
+
 ## Completeness of a municipality reconstruction
 
 Each official verification now records whether the reconstruction is complete

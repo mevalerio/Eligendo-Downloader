@@ -10,6 +10,7 @@ from typing import Any
 from .archive import ArchiveRow
 from .electoral_laws import LAW_BY_ID, boundary_source, district_map_for
 from .history import normalise_history_results
+from .label_corrections import corrected_label_keys, corrected_municipality
 from .schemas import CatalogueEntry, PageResult
 from .utils import canonical_municipality, municipality_key_variants, place_key, slug
 
@@ -566,18 +567,25 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 """SELECT region, province, constituency, municipality, round,
+                          college AS college_label,
                           MAX(COALESCE(voters, 0)) AS voters,
                           COUNT(DISTINCT college) AS college_parts
                      FROM election_results
                     WHERE category=? AND election_date=?
                       AND municipality IS NOT NULL
-                    GROUP BY region, province, constituency, municipality, round""",
+                    GROUP BY region, province, constituency, municipality, round, college""",
                 (category, election_date.isoformat()),
             ).fetchall()
             now = datetime.now(timezone.utc).isoformat()
             work: dict[tuple[int | None, str], tuple[Any, ...]] = {}
             for row in rows:
-                municipality = canonical_municipality(row["municipality"])
+                municipality = corrected_municipality(
+                    row["municipality"],
+                    category=category,
+                    year=election_date.year,
+                    geography=row["constituency"] or row["region"],
+                    college_label=row["college_label"],
+                )
                 if not municipality:
                     continue
                 municipality_key = geography_municipality_key(
@@ -622,6 +630,21 @@ class Database:
                        priority=MAX(priority, excluded.priority),
                        updated_at=excluded.updated_at""",
                 work.values(),
+            )
+            # Pending items under keys that no longer exist (seeded before keys
+            # carried the constituency or region) would stay pending for ever.
+            current = {(round_number, key) for round_number, key in work}
+            connection.executemany(
+                "DELETE FROM official_verification_queue WHERE id=?",
+                [
+                    (row["id"],)
+                    for row in connection.execute(
+                        """SELECT id, round, municipality_key FROM official_verification_queue
+                            WHERE category=? AND election_date=? AND status='pending'""",
+                        (category, election_date.isoformat()),
+                    ).fetchall()
+                    if (row["round"], row["municipality_key"]) not in current
+                ],
             )
             connection.execute(
                 """UPDATE official_verification_queue AS q
@@ -1651,7 +1674,7 @@ class Database:
         )
         municipality_key = slug(canonical_municipality(municipality) or municipality)
         placeholders = ",".join("?" for _ in reference_categories)
-        legacy_keys = municipality_key_variants(municipality)
+        legacy_keys = municipality_key_variants(municipality) + corrected_label_keys(municipality)
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
         with closing(self.connect()) as connection:
             units = connection.execute(
@@ -1689,7 +1712,13 @@ class Database:
 
         layers: dict[tuple[Any, ...], dict[str, Any]] = {}
         for unit in units:
-            canonical = canonical_municipality(unit["municipality"])
+            canonical = corrected_municipality(
+                unit["municipality"],
+                category=unit["category"],
+                year=int(unit["election_date"][:4]),
+                geography=unit["constituency"] or unit["region"],
+                college_label=unit["college"] or None,
+            )
             if slug(canonical or "") != municipality_key:
                 continue
             if not geography_matches(
@@ -2010,7 +2039,9 @@ class Database:
     ) -> dict[str, Any] | None:
         """Return one local election layer without rebuilding adjacent history."""
         municipality_key = slug(canonical_municipality(municipality) or municipality)
-        legacy_keys = municipality_key_variants(municipality)
+        legacy_keys = municipality_key_variants(municipality) + corrected_label_keys(
+            municipality, category=category, year=election_date.year
+        )
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
         with closing(self.connect()) as connection:
             units = connection.execute(
@@ -2044,7 +2075,13 @@ class Database:
 
         layers: dict[tuple[Any, ...], dict[str, Any]] = {}
         for unit in units:
-            canonical = canonical_municipality(unit["municipality"])
+            canonical = corrected_municipality(
+                unit["municipality"],
+                category=category,
+                year=election_date.year,
+                geography=unit["constituency"] or unit["region"],
+                college_label=unit["college"] or None,
+            )
             if slug(canonical or "") != municipality_key:
                 continue
             if not geography_matches(
@@ -2121,7 +2158,9 @@ class Database:
     ) -> list[dict[str, Any]]:
         """Aggregate one selected result layer across municipality fragments."""
         municipality_key = slug(canonical_municipality(municipality) or municipality)
-        legacy_keys = municipality_key_variants(municipality)
+        legacy_keys = municipality_key_variants(municipality) + corrected_label_keys(
+            municipality, category=category, year=election_date.year
+        )
         legacy_placeholders = ",".join("?" for _ in legacy_keys)
         round_clause = ""
         round_parameters: list[int] = []
@@ -2131,7 +2170,7 @@ class Database:
         with closing(self.connect()) as connection:
             rows = connection.execute(
                 f"""
-                SELECT municipality, region, province, constituency,
+                SELECT municipality, region, province, constituency, college,
                        subject, subject_key, votes
                 FROM election_results
                 WHERE (
@@ -2160,7 +2199,13 @@ class Database:
 
         totals: dict[str, dict[str, Any]] = {}
         for row in rows:
-            canonical = canonical_municipality(row["municipality"])
+            canonical = corrected_municipality(
+                row["municipality"],
+                category=category,
+                year=election_date.year,
+                geography=row["constituency"] or row["region"],
+                college_label=row["college"],
+            )
             if slug(canonical or "") != municipality_key:
                 continue
             if not geography_matches(

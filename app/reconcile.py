@@ -17,7 +17,8 @@ from .http_client import Download, SafeHttpClient, UpstreamError
 from .schemas import PageResult
 from .scraper import parse_page_html
 from .service import EligendoService
-from .utils import canonical_municipality, slug
+from .label_corrections import page_municipality
+from .utils import slug
 
 
 CATEGORY_CODES = {
@@ -379,7 +380,7 @@ def crawl_and_reconcile(
             if page is not None and page.geography.comune:
                 if cached is None:
                     database.store_snapshot(page)
-                municipality = canonical_municipality(page.geography.comune)
+                municipality = page_municipality(category, page)
                 if municipality:
                     key = (
                         geography_municipality_key(
