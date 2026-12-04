@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .archive import ArchiveRow
+from .archive import ArchiveRow, is_preference_file
 from .electoral_laws import LAW_BY_ID, boundary_source, district_map_for
 from .history import normalise_history_results
 from .label_corrections import corrected_label_keys, corrected_municipality
@@ -1777,6 +1777,7 @@ class Database:
                 max(
                     candidates,
                     key=lambda row: (
+                        not is_preference_file(row["fonte_file"]),
                         row["aventi_diritto"] is not None,
                         row["tipo_risultato"] == "list",
                         row["votanti"] is not None,
@@ -2134,6 +2135,7 @@ class Database:
         return max(
             candidates,
             key=lambda row: (
+                not is_preference_file(row["fonte_file"]),
                 row["turno"] == 1,
                 row["turno"] is None,
                 row["aventi_diritto"] is not None,

@@ -1619,3 +1619,39 @@ def test_reseeding_the_queue_drops_stale_pending_items(tmp_path) -> None:
         category="camera", election_date=date(1994, 3, 27), status=None, limit=10, offset=0)
     assert count == 1
     assert queued[0]["circoscrizione"] == "PUGLIA"
+
+
+def test_candidate_preference_files_never_supply_list_votes(tmp_path) -> None:
+    """Regional 2020 (Toscana): the CandidDiLista file repeats each list's votes per candidate."""
+    from app.archive import is_preference_file
+
+    assert is_preference_file("RegionaliToscana_CandidDiLista.xlsx#Foglio1")
+    assert is_preference_file("Regionali_AltreRegioni_candidDiLista.txt")
+    assert not is_preference_file("RegionaliToscana_Scrutini.xlsx#Foglio1")
+    assert not is_preference_file("Liste&Candidati_10032024.txt")
+
+    database = Database(tmp_path / "toscana.sqlite3")
+    common = {"elettori": "4630", "votanti": "2946"}
+    rows = [
+        source_row(
+            {"lista": "LEGA SALVINI PREMIER", "voti_lista": "701", **common},
+            file_name="RegionaliToscana_Scrutini.xlsx#Foglio1",
+            region="TOSCANA", province="AREZZO", municipality="ANGHIARI",
+        )
+    ] + [
+        source_row(
+            {"lista": "LEGA SALVINI PREMIER", "voti_lista": "701", "cognome": name, **common},
+            file_name="RegionaliToscana_CandidDiLista.xlsx#Foglio1",
+            row_number=2 + index,
+            region="TOSCANA", province="AREZZO", municipality="ANGHIARI",
+        )
+        for index, name in enumerate(("CECCARDI", "CASUCCI", "MANNESCHI", "TASSI"))
+    ]
+    database.replace_archive(entry("regionali", date(2020, 9, 20), "regionali-20200920.zip"), sha256="t", rows=rows)
+
+    layer = database.municipality_election_layer(
+        municipality="ANGHIARI", category="regionali", election_date=date(2020, 9, 20),
+        province="AREZZO", region="TOSCANA",
+    )
+    assert layer["fonte_file"] == "RegionaliToscana_Scrutini.xlsx#Foglio1"
+    assert layer["voti_risultato"] == 701

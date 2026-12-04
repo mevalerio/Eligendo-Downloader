@@ -304,21 +304,38 @@ def _xlsx_rows(content: bytes, file_name: str) -> Iterable[ArchiveRow]:
         workbook.close()
 
 
+# Files listing candidates or preferences repeat a list's total on every
+# candidate row, so summing them counts list votes several times over
+# ("RegionaliToscana_CandidDiLista.xlsx": eight Lega candidates, eight times
+# the Lega votes).
+PREFERENCE_FILE_MARKERS = (
+    "preferenze",
+    "prefeuropee",
+    "candidatilista",
+    "candlista",
+    "candiddilista",
+    "candidcollegio",
+)
+
+
+def is_preference_file(file_name: str) -> bool:
+    """Whether an archive member lists candidates or preferences, not list votes."""
+    file_key = slug(file_name).replace("_", "")
+    return any(marker in file_key for marker in PREFERENCE_FILE_MARKERS)
+
+
 def _municipality_level_member(file_name: str) -> bool:
     file_key = slug(file_name)
     excluded_markers = (
         "livsez",
         "liv_sez",
-        "preferenze",
-        "prefeuropee",
         "sezioni",
         "votanti_varie_ore",
         "votantivarieore",
-        "candidatilista",
-        "candlista",
-        "candidcollegio",
     )
-    return not any(marker in file_key for marker in excluded_markers)
+    return not is_preference_file(file_name) and not any(
+        marker in file_key for marker in excluded_markers
+    )
 
 
 def parse_zip_archive(
