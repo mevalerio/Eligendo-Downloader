@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import re
 import threading
 import time
 from datetime import date
@@ -28,6 +29,31 @@ from .schemas import (
 )
 from .scraper import parse_page_html
 from .utils import canonical_municipality, same_list_name, slug
+
+
+UNIT_CODE = re.compile(r"(?:lev|ne)\d+")
+
+
+def unique_pages(pages: list[PageResult]) -> list[PageResult]:
+    """One page per website unit.
+
+    The same unit can be stored under two URL forms (the Senate 1948 crawl has
+    ``levsut3=4&es3=N`` and ``levsut3=3&es3=S`` copies of each Rome college
+    page). The ``lev``/``ne`` codes name the unit, so pages sharing them are one
+    page; pages without an ``ne`` (entity) code are told apart by URL.
+    """
+    seen: set[tuple] = set()
+    kept = []
+    for page in pages:
+        codes = tuple(sorted(
+            (name, value) for name, value in page.geography.query_codes.items() if UNIT_CODE.fullmatch(name)
+        ))
+        has_entity = any(name.startswith("ne") for name, _ in codes)
+        identity = (page.election.code, page.election.date, codes) if has_entity else (page.source_url,)
+        if identity not in seen:
+            seen.add(identity)
+            kept.append(page)
+    return kept
 
 
 OFFICIAL_PAGE_CATEGORIES = {
@@ -142,6 +168,7 @@ class EligendoService:
         pages = _pages or [self.fetch_page(url, store=store) for url in unique_urls]
         if {page.source_url for page in pages} != set(unique_urls):
             raise ValueError("Cached official pages do not match the requested URLs.")
+        pages = unique_pages(pages)
         page = pages[0]
         category = OFFICIAL_PAGE_CATEGORIES.get((page.election.code or "").upper())
         if category is None:

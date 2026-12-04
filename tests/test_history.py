@@ -1731,3 +1731,24 @@ def test_source_corrections_script_cleans_a_stored_database(tmp_path, monkeypatc
     assert count("source_file LIKE '%CandidDiLista%'") == 0
     assert count("category='senato'") == 1
     assert count("source_file LIKE '%Scrutini%'") == 1
+
+
+def test_unique_pages_counts_a_unit_stored_under_two_urls_once() -> None:
+    """Senate 1948: each Rome college page was crawled under two URL forms."""
+    from app.service import unique_pages
+
+    def page(url: str, **codes: str) -> PageResult:
+        return PageResult(
+            source_url=url,
+            retrieved_at=datetime.now(timezone.utc),
+            election=ElectionInfo(code="S", name="Senato", date=date(1948, 4, 18)),
+            geography=Geography(regione="LAZIO", comune="ROMA", query_codes=codes),
+            summary={},
+            records=[],
+        )
+
+    first = page("https://example/?levsut3=4&es3=N&lev2=5&ne3=50700900", lev2="5", ne3="50700900", levsut3="4")
+    copy = page("https://example/?levsut3=3&es3=S&lev2=5&ne3=50700900", lev2="5", ne3="50700900", levsut3="3")
+    other = page("https://example/?lev2=6&ne3=60700900", lev2="6", ne3="60700900")
+    no_codes = page("https://example/a")
+    assert unique_pages([first, copy, other, no_codes, no_codes]) == [first, other, no_codes]

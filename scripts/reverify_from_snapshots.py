@@ -101,6 +101,23 @@ def stored_state(database: Database, category: str, election_date: date) -> dict
     return state
 
 
+def remove_legacy_rows(database: Database, category: str, election_date: date) -> int:
+    """Delete verification rows keyed without geography (written by an early version).
+
+    Current keys always carry a ``p:``, ``r:`` or ``c:`` prefix, because a page
+    without geography is refused; a bare key duplicates a current row.
+    """
+    with database.connect() as connection:
+        ids = [row[0] for row in connection.execute(
+            """SELECT id FROM official_municipality_verifications
+                WHERE category=? AND election_date=? AND municipality_key NOT LIKE '_:%'""",
+            (category, election_date.isoformat()),
+        )]
+        connection.executemany("DELETE FROM official_municipality_results WHERE verification_id=?", ((i,) for i in ids))
+        connection.executemany("DELETE FROM official_municipality_verifications WHERE id=?", ((i,) for i in ids))
+    return len(ids)
+
+
 def closures(database: Database, category: str, election_date: date) -> dict[str, dict]:
     try:
         rows = database.parent_closures(category=category, election_date=election_date)
@@ -144,6 +161,9 @@ def main() -> None:
                 continue
             if args.write:
                 database.seed_official_verification_queue(category=category, election_date=election_date)
+                legacy = remove_legacy_rows(database, category, election_date)
+                if legacy:
+                    print(f"   {category} {election_date}: removed {legacy} rows keyed without geography")
             parents = closures(database, category, election_date)
             changes = Counter()
             errors = 0
