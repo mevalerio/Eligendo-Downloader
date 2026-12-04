@@ -44,6 +44,20 @@ LABEL_CORRECTIONS = (
             "of college 19 (Treviglio); the 1996 and 2001 sources copy the misprint"
         ),
     ),
+    LabelCorrection(
+        category="camera",
+        start_year=1994,
+        end_year=1994,
+        geography="PIEMONTE 2",
+        label="XXXXX",
+        municipality="ALAGNA VALSESIA",
+        college_labels=("Cossato",),
+        college_numbers=(),
+        reason=(
+            "The 1994 proportional Open Data file labels Alagna Valsesia (Cossato college) "
+            "XXXXX; its electors, voters and list votes are the website's Alagna Valsesia figures"
+        ),
+    ),
 )
 
 

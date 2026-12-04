@@ -60,3 +60,22 @@ def test_same_list_name_rejects_different_lists() -> None:
     assert not same_list_name("PD", "PARTITO COMUNISTA ITALIANO")
     assert not same_list_name("MOVIMENTO 5 STELLE", "MOVIMENTO SOCIALE ITALIANO")
     assert not same_list_name("DEMOCRAZIA CRISTIANA CON ROTONDI", "UNIONE DI CENTRO DEMOCRAZIA CRISTIANA")
+
+
+def test_garbled_open_data_names_resolve_to_the_website_spelling() -> None:
+    assert canonical_municipality("LUSON/L_SEN") == "LUSON/LÜSEN"
+    assert canonical_municipality("VERANO/VÍRAN") == "VERANO/VÖRAN"
+    assert canonical_municipality("S+N JAN DI FASSA") == "SÈN JAN DI FASSA"
+    assert canonical_municipality("CAMOSAMIERO") == "CAMPOSAMPIERO"
+    assert "luson_l_sen" in municipality_key_variants("LUSON/LÜSEN")
+
+
+def test_placeholder_label_is_corrected_only_where_documented() -> None:
+    from app.label_corrections import corrected_municipality
+
+    assert corrected_municipality(
+        "XXXXX", category="camera", year=1994, geography="PIEMONTE 2", college_label="Cossato"
+    ) == "ALAGNA VALSESIA"
+    assert corrected_municipality(
+        "XXXXX", category="camera", year=1996, geography="PIEMONTE 2", college_label="Cossato"
+    ) == "XXXXX"

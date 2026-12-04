@@ -51,6 +51,20 @@ HISTORICALLY_SPLIT_MUNICIPALITIES = (
 MUNICIPALITY_ALIASES = {
     "reggio di calabria": "REGGIO CALABRIA",
     "ionadi": "JONADI",  # Open Data spells the Calabrian municipality both ways
+    "camosamiero": "CAMPOSAMPIERO",  # European 1999 Open Data misspelling
+    # The 2018 Chamber and Senate Open Data files for Trentino-Alto Adige garble
+    # accented letters (Ö as Í, Ü as "_", È as "+"); the website spells them right.
+    "fie' allo sciliar/víls am schlern": "FIE' ALLO SCILIAR/VÖLS AM SCHLERN",
+    "funes/villníss": "FUNES/VILLNÖSS",
+    "luson/l_sen": "LUSON/LÜSEN",
+    "meltina/mílten": "MELTINA/MÖLTEN",
+    "rio di pusteria/m_hlbach": "RIO DI PUSTERIA/MÜHLBACH",
+    "santa cristina valgardena/st. christina in gríden": "SANTA CRISTINA VALGARDENA/ST. CHRISTINA IN GRÖDEN",
+    "selva dei molini/m_hlwald": "SELVA DEI MOLINI/MÜHLWALD",
+    "selva di val gardena/wolkenstein in gríden": "SELVA DI VAL GARDENA/WOLKENSTEIN IN GRÖDEN",
+    "s+n jan di fassa": "SÈN JAN DI FASSA",
+    "tubre/taufers im m_nstertal": "TUBRE/TAUFERS IM MÜNSTERTAL",
+    "verano/víran": "VERANO/VÖRAN",
 }
 # Province, region and constituency labels that name the same place.
 PLACE_ALIASES = {
