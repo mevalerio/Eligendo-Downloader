@@ -1752,3 +1752,76 @@ def test_unique_pages_counts_a_unit_stored_under_two_urls_once() -> None:
     other = page("https://example/?lev2=6&ne3=60700900", lev2="6", ne3="60700900")
     no_codes = page("https://example/a")
     assert unique_pages([first, copy, other, no_codes, no_codes]) == [first, other, no_codes]
+
+
+def test_export_takes_website_figures_and_falls_back_to_open_data(tmp_path, monkeypatch) -> None:
+    import csv as _csv
+    import gzip
+    import importlib.util
+    import json as _json
+    import sys as _sys
+
+    path = tmp_path / "export.sqlite3"
+    database = Database(path)
+    common = {"elettori": "1000", "votanti": "800"}
+    rows = [
+        # Verified on the website below; Open Data has one vote less for LISTA B.
+        source_row({"lista": "LISTA A", "voti_lista": "500", **common}, region="LAZIO", province="ROMA", municipality="ANZIO"),
+        source_row({"lista": "LISTA B", "voti_lista": "249", **common}, row_number=3, region="LAZIO", province="ROMA", municipality="ANZIO"),
+        # Not on the website: exported from Open Data.
+        source_row({"lista": "LISTA A", "voti_lista": "70", "elettori": "100", "votanti": "90"}, row_number=4,
+                   region="LAZIO", province="ROMA", municipality="NEMI"),
+        # Off-site voters stored like a municipality.
+        source_row({"lista": "LISTA A", "voti_lista": "7", "elettori": "9", "votanti": "8"}, row_number=5,
+                   region="FUORI SEDE", province="ROMA (LAZIO)", municipality="ROMA"),
+        # A misspelt label of a website municipality whose Open Data was not found.
+        source_row({"lista": "LISTA A", "voti_lista": "40", "elettori": "60", "votanti": "50"}, row_number=6,
+                   region="LAZIO", province="ROMA", municipality="CIAMPINNO"),
+    ]
+    database.replace_archive(entry("europee", date(2024, 6, 9), "europee-20240609.zip"), sha256="e", rows=rows)
+    service = EligendoService(_settings(tmp_path, "export.sqlite3"), database)
+
+    def page(name: str, records: list, electors: int, voters: int) -> PageResult:
+        return PageResult(
+            source_url=f"https://elezionistorico.interno.gov.it/index.php?tpel=E&{name}",
+            retrieved_at=datetime.now(timezone.utc),
+            election=ElectionInfo(code="E", name="Europee", date=date(2024, 6, 9)),
+            geography=Geography(regione="LAZIO", provincia="ROMA", comune=name),
+            summary={"elettori": electors, "votanti": voters},
+            records=records + [ResultRecord(record_type="total", name="TOTALE", votes=sum(r.votes for r in records))],
+        )
+
+    service.verify_official_page_results([page("ANZIO", [
+        ResultRecord(record_type="list", name="LISTA A", votes=500),
+        ResultRecord(record_type="list", name="LISTA B", votes=250),
+    ], 1000, 800)], store=True, complete_set=True)
+    service.verify_official_page_results([page("CIAMPINO", [
+        ResultRecord(record_type="list", name="LISTA A", votes=40),
+    ], 60, 50)], store=True, complete_set=True)
+    service.close()
+
+    spec = importlib.util.spec_from_file_location("export_municipality_dataset", "scripts/export_municipality_dataset.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    out = tmp_path / "out"
+    monkeypatch.setattr(_sys, "argv", ["export", "--database", str(path), "--category", "europee", "--out", str(out)])
+    module.main()
+
+    def read(name: str) -> list[dict]:
+        with gzip.open(out / name, "rt", encoding="utf-8") as handle:
+            return list(_csv.DictReader(handle))
+
+    places = {row["comune"]: row for row in read("municipalities_europee.csv.gz")}
+    assert places["ANZIO"]["fonte"] == "website" and places["ANZIO"]["stato_verifica"] == "mismatch"
+    assert places["CIAMPINO"]["stato_verifica"] == "local_data_missing"
+    assert (places["NEMI"]["fonte"], places["NEMI"]["aventi_diritto"]) == ("open_data", "100")
+    assert places["ROMA"]["unita"] == "fuori_sede"
+    assert "CIAMPINNO" not in places
+    votes = {(row["comune"], row["soggetto"]): row for row in read("votes_europee.csv.gz")}
+    lista_b = votes[("ANZIO", "LISTA B")]
+    assert (lista_b["voti"], lista_b["voti_open_data"], lista_b["stato_confronto"]) == ("250", "249", "mismatch")
+    assert lista_b["quota"] == str(round(250 / 750, 6))
+    assert votes[("CIAMPINO", "LISTA A")]["voti"] == "40"
+    manifest = _json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    skipped = manifest["categories"]["europee"]["open_data_rows_skipped_as_possible_duplicates"]
+    assert skipped == [{"data": "2024-06-09", "open_data": "CIAMPINNO", "website": ["CIAMPINO"]}]

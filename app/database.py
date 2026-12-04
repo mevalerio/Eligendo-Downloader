@@ -2434,3 +2434,15 @@ class Database:
                 (category, election_date.isoformat()),
             ).fetchall()
         return [dict(row) for row in selected]
+
+
+class ReadOnlyDatabase(Database):
+    """An existing database opened read-only, without schema migrations."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=30)
+        connection.row_factory = sqlite3.Row
+        return connection

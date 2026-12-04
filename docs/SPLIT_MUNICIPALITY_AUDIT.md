@@ -141,7 +141,14 @@ are merged (`REGGIO NELL'EMILIA`/`REGGIO EMILIA`, `REGGIO DI CALABRIA`/`REGGIO
 CALABRIA`, `ABRUZZI`/`ABRUZZO`). A source that leaves the province empty, as
 Open Data does for the 2024 Liguria regional election, is matched on its
 region. Municipality aliases (`IONADI`/`JONADI`) are searched under every
-stored spelling.
+stored spelling. They include Open Data misspellings (`CAMOSAMIERO` for
+Camposampiero, European 1999) and the eleven Trentino-Alto Adige names that the
+2018 Chamber and Senate files garble (Ö printed as Í, Ü as `_`, È as `+`:
+`LUSON/L_SEN`, `S+N JAN DI FASSA`).
+
+A unit stored under two URL forms is one page: pages that share their `lev`
+and `ne` unit codes are counted once. The Senate 1948 and 1953 crawls had kept
+each Rome college page twice.
 
 Totals are compared like with like. On a page with two ballots (list vote and
 president, mayor or single-member candidate) the valid-votes check compares
@@ -180,9 +187,11 @@ unless given `--write`.
 
 `app/label_corrections.py` holds documented corrections of labels that are
 wrong in a way canonicalisation cannot catch, because the wrong label is itself
-a real municipality. The only entry is Cortenuova (Bergamo), printed as
+a real municipality or a placeholder. Cortenuova (Bergamo) is printed as
 CORTENOVA in college 19 of the 1993 Chamber decree and copied by the 1996 and
-2001 sources; rows and pages of that college are counted as Cortenuova.
+2001 sources; rows and pages of that college are counted as Cortenuova. The
+1994 Chamber proportional file labels Alagna Valsesia (Cossato college) as
+`XXXXX`; its electors, voters and list votes are the website's Alagna figures.
 
 ## Checking completeness and re-verifying
 

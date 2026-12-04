@@ -27,25 +27,13 @@ sys.path.insert(0, str(ROOT))
 
 from app.config import Settings  # noqa: E402
 from app.data_portability import working_database_path  # noqa: E402
-from app.database import Database, geography_municipality_key  # noqa: E402
+from app.database import Database, ReadOnlyDatabase, geography_municipality_key  # noqa: E402
 from app.label_corrections import page_municipality  # noqa: E402
 from app.schemas import PageResult  # noqa: E402
 from app.service import EligendoService  # noqa: E402
 
 CATEGORIES = {"C": "camera", "S": "senato", "E": "europee", "R": "regionali", "G": "comunali"}
 CODES = {category: code for code, category in CATEGORIES.items()}
-
-
-class ReadOnlyDatabase(Database):
-    """The working database, opened without schema migrations or writes."""
-
-    def __init__(self, path: Path) -> None:
-        self.path = path
-
-    def connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, timeout=30)
-        connection.row_factory = sqlite3.Row
-        return connection
 
 
 def elections(database: Database, category: str | None, election_date: date | None) -> list[tuple[str, date]]:
