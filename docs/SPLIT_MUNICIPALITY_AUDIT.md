@@ -150,7 +150,26 @@ page totals; `voti_validi_base` records which basis was used. Lists whose names
 differ only by abbreviation (`FED.DEI VERDI` and `FEDERAZIONE DEI VERDI`,
 `LEGA D'AZIONE MERID.` and `LEGA D'AZIONE MERIDIONALE`) are paired one to one
 and marked `abbinamento = abbreviation`, so a real vote difference appears as a
-difference instead of as two missing lists.
+difference instead of as two missing lists. The same pairing accepts the other
+ways Open Data shortens a name the website prints in full: an HTML entity left
+in the text (`PAS - FLB&LT`, Senate 2013), a name cut at a field limit
+(`CAMPANIA POPOLARE - GIULIANO GRANATO` for `... GRANATO PRESIDENTE`, regional
+2025; `... CIVICA AIELL`, regional 2020), a shortened name whose words start
+the words of the full name in order (`FED.VERDI-CIVICA` for `FEDERAZIONE DEI
+VERDI-CIVICA`, regional 2010), and an acronym (`PCI` for `PARTITO COMUNISTA
+ITALIANO`, regional 2019). A shortened name needs at least three words.
+
+Candidate and preference files (`CandidDiLista`, `CandidatiLista`,
+`Preferenze`, ...) repeat a list's total on every candidate row, so they never
+supply list votes: they are skipped at import and ranked last when a
+municipality's layer is chosen. Regional 2020 had stored them next to the
+`Scrutini` files for Toscana, Veneto, Campania, Puglia and Liguria, and the
+layer choice preferred them for their larger totals, counting list votes up to
+nine times.
+
+Known source error, not corrected: the Senate 1983 Open Data file repeats the
+PSDI row in 145 of the 305 Abruzzo municipalities (the website shows it once),
+so the 137 of them where PSDI has votes stay mismatched.
 
 `app/label_corrections.py` holds documented corrections of labels that are
 wrong in a way canonicalisation cannot catch, because the wrong label is itself
