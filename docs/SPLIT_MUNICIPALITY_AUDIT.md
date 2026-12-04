@@ -167,9 +167,16 @@ municipality's layer is chosen. Regional 2020 had stored them next to the
 layer choice preferred them for their larger totals, counting list votes up to
 nine times.
 
-Known source error, not corrected: the Senate 1983 Open Data file repeats the
-PSDI row in 145 of the 305 Abruzzo municipalities (the website shows it once),
-so the 137 of them where PSDI has votes stay mismatched.
+`app/source_corrections.py` holds documented rows that a source repeats. The
+only entry is Senate 1983: the Open Data file prints the PSDI row twice, with
+the same votes, for every municipality of the Abruzzo colleges Avezzano,
+Lanciano-Vasto and Teramo (145 municipalities), while the website shows it
+once. The import keeps the first copy only.
+
+`python scripts/apply_source_corrections.py` applies both rules to a database
+imported earlier: it removes the normalised rows of preference files and the
+documented repeated copies, keeping the raw `archive_rows`. It reports only
+unless given `--write`.
 
 `app/label_corrections.py` holds documented corrections of labels that are
 wrong in a way canonicalisation cannot catch, because the wrong label is itself

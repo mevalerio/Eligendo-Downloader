@@ -12,6 +12,7 @@ from .electoral_laws import LAW_BY_ID, boundary_source, district_map_for
 from .history import normalise_history_results
 from .label_corrections import corrected_label_keys, corrected_municipality
 from .schemas import CatalogueEntry, PageResult
+from .source_corrections import drop_repeated_rows
 from .utils import canonical_municipality, municipality_key_variants, place_key, slug
 
 
@@ -1054,10 +1055,12 @@ class Database:
                     for row in rows
                 ),
             )
-            history_results = normalise_history_results(
-                rows,
-                category=entry.category,
-                election_date=entry.election_date,
+            history_results = drop_repeated_rows(
+                normalise_history_results(
+                    rows,
+                    category=entry.category,
+                    election_date=entry.election_date,
+                )
             )
             connection.executemany(
                 """

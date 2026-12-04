@@ -1655,3 +1655,79 @@ def test_candidate_preference_files_never_supply_list_votes(tmp_path) -> None:
     )
     assert layer["fonte_file"] == "RegionaliToscana_Scrutini.xlsx#Foglio1"
     assert layer["voti_risultato"] == 701
+
+
+def test_documented_repeated_rows_are_dropped_once(tmp_path) -> None:
+    """Senate 1983 (Abruzzo): the Open Data file prints the PSDI row twice."""
+    database = Database(tmp_path / "senato1983.sqlite3")
+    rows = [
+        source_row(
+            {"collegio": college, "lista": party, "voti_lista": str(votes), "elettori": "1463", "votanti": "978"},
+            row_number=2 + index,
+            region="ABRUZZO", province="L'AQUILA", municipality=municipality,
+        )
+        for index, (college, municipality, party, votes) in enumerate((
+            ("AVEZZANO", "AIELLI", "DC", 487),
+            ("AVEZZANO", "AIELLI", "PSDI", 5),
+            ("AVEZZANO", "AIELLI", "PSDI", 5),
+            ("L'AQUILA-SULMONA", "ACCIANO", "PSDI", 7),
+            ("L'AQUILA-SULMONA", "ACCIANO", "PSDI", 7),
+        ))
+    ]
+    database.replace_archive(entry("senato", date(1983, 6, 26), "senato-19830626.zip"), sha256="s", rows=rows)
+
+    aielli = database.municipality_election_layer(
+        municipality="AIELLI", category="senato", election_date=date(1983, 6, 26), region="ABRUZZO")
+    assert aielli["voti_risultato"] == 492
+    # Outside the documented colleges nothing is dropped.
+    acciano = database.municipality_election_layer(
+        municipality="ACCIANO", category="senato", election_date=date(1983, 6, 26), region="ABRUZZO")
+    assert acciano["voti_risultato"] == 14
+
+
+def test_source_corrections_script_cleans_a_stored_database(tmp_path, monkeypatch) -> None:
+    import importlib.util
+    import sqlite3
+    import sys as _sys
+
+    path = tmp_path / "stored.sqlite3"
+    database = Database(path)
+    rows = [
+        source_row({"lista": "LEGA", "voti_lista": "701", "elettori": "4630", "votanti": "2946"},
+                   file_name="RegionaliToscana_Scrutini.xlsx#Foglio1",
+                   region="TOSCANA", province="AREZZO", municipality="ANGHIARI"),
+        source_row({"lista": "LEGA", "voti_lista": "701", "cognome": "TASSI", "elettori": "4630", "votanti": "2946"},
+                   file_name="RegionaliToscana_CandidDiLista.xlsx#Foglio1", row_number=3,
+                   region="TOSCANA", province="AREZZO", municipality="ANGHIARI"),
+    ]
+    database.replace_archive(entry("regionali", date(2020, 9, 20), "regionali-20200920.zip"), sha256="t", rows=rows)
+    # A database imported before the correction: add a repeated Senate 1983 row by hand.
+    database.replace_archive(entry("senato", date(1983, 6, 26), "senato-19830626.zip"), sha256="s", rows=[
+        source_row({"collegio": "TERAMO", "lista": "PSDI", "voti_lista": "57", "elettori": "9", "votanti": "8"},
+                   region="ABRUZZO", province="TERAMO", municipality="ALBA ADRIATICA"),
+    ])
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO election_results(catalogue_id, election_date, category, region, municipality, "
+            "municipality_key, college, result_type, subject, subject_key, votes, source_file, source_row) "
+            "SELECT catalogue_id, election_date, category, region, municipality, municipality_key, college, "
+            "result_type, subject, subject_key, votes, source_file, source_row + 1 FROM election_results "
+            "WHERE category='senato'")
+
+    spec = importlib.util.spec_from_file_location("apply_source_corrections", "scripts/apply_source_corrections.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def count(where: str) -> int:
+        with sqlite3.connect(path) as connection:
+            return connection.execute(f"SELECT COUNT(*) FROM election_results WHERE {where}").fetchone()[0]
+
+    monkeypatch.setattr(_sys, "argv", ["apply_source_corrections.py", "--database", str(path)])
+    module.main()
+    assert count("source_file LIKE '%CandidDiLista%'") == 1 and count("category='senato'") == 2
+
+    monkeypatch.setattr(_sys, "argv", ["apply_source_corrections.py", "--database", str(path), "--write"])
+    module.main()
+    assert count("source_file LIKE '%CandidDiLista%'") == 0
+    assert count("category='senato'") == 1
+    assert count("source_file LIKE '%Scrutini%'") == 1
