@@ -1,4 +1,4 @@
-from app.utils import abbreviates, canonical_municipality, municipality_key_variants, place_key
+from app.utils import abbreviates, canonical_municipality, municipality_key_variants, place_key, same_list_name
 
 
 def test_canonical_municipality_reunites_split_city_labels() -> None:
@@ -38,3 +38,25 @@ def test_abbreviates_pairs_only_abbreviated_names() -> None:
     assert not abbreviates("PDS", "PDS")
     assert not abbreviates("FORZA ITALIA", "ALLEANZA NAZIONALE")
     assert not abbreviates("LISTA A", "LISTA A B")
+
+def test_same_list_name_pairs_shortened_open_data_names() -> None:
+    # Names as the website and the Open Data files print them.
+    assert same_list_name("PAS - FLB<", "PAS - FLB&LT")
+    assert same_list_name("FEDERAZIONE DEI VERDI-CIVICA", "FED.VERDI-CIVICA")
+    assert same_list_name("IO RESTO IN CALABRIA CON PIPPO CALLIPO PRESIDENTE", "IO RESTO IN CALABRIA CON CALLIPO")
+    assert same_list_name("LIBERI DI CAMBIARE CALABRIA CIVICA AIELLO PRESIDENTE", "LIBERI DI CAMBIARE CALABRIA CIVICA AIELL")
+    assert same_list_name(
+        "CIRIELLI PRESIDENTE PER LA CAMPANIA - MODERATI E RIFORMISTI",
+        "CIRIELLI PRESIDENTE PER LA CAMPANIA - MODERATI E",
+    )
+    assert same_list_name("PCI", "PARTITO COMUNISTA ITALIANO")
+    assert same_list_name("FED.DEI VERDI", "FEDERAZIONE DEI VERDI")
+
+
+def test_same_list_name_rejects_different_lists() -> None:
+    assert not same_list_name("PDS", "PDS")
+    assert not same_list_name("LISTA A", "LISTA A B")
+    assert not same_list_name("FORZA ITALIA", "ALLEANZA NAZIONALE")
+    assert not same_list_name("PD", "PARTITO COMUNISTA ITALIANO")
+    assert not same_list_name("MOVIMENTO 5 STELLE", "MOVIMENTO SOCIALE ITALIANO")
+    assert not same_list_name("DEMOCRAZIA CRISTIANA CON ROTONDI", "UNIONE DI CENTRO DEMOCRAZIA CRISTIANA")

@@ -27,7 +27,7 @@ from .schemas import (
     PageResult,
 )
 from .scraper import parse_page_html
-from .utils import abbreviates, canonical_municipality, slug
+from .utils import canonical_municipality, same_list_name, slug
 
 
 OFFICIAL_PAGE_CATEGORIES = {
@@ -325,20 +325,21 @@ class EligendoService:
             ),
         ]
 
-        # Pair lists whose names differ only by abbreviation ("FED.DEI VERDI" and
-        # "FEDERAZIONE DEI VERDI"), so a vote difference shows as a difference
-        # rather than as two missing lists. Only one-to-one pairings are kept.
+        # Pair lists whose names differ only in how they are written ("FED.DEI VERDI"
+        # and "FEDERAZIONE DEI VERDI", a name cut short, an acronym), so a vote
+        # difference shows as a difference rather than as two missing lists.
+        # Only one-to-one pairings are kept.
         pairs: list[tuple[str, str]] = []
         only_official = sorted(official_subjects.keys() - local_lists.keys())
         only_local = sorted(local_lists.keys() - official_subjects.keys())
         for official_key in only_official:
             candidates = [
                 local_key for local_key in only_local
-                if abbreviates(str(official_subjects[official_key]["name"]), str(local_lists[local_key]["subject"]))
+                if same_list_name(str(official_subjects[official_key]["name"]), str(local_lists[local_key]["subject"]))
             ]
             rivals = [
                 other for other in only_official
-                if candidates and abbreviates(str(official_subjects[other]["name"]), str(local_lists[candidates[0]]["subject"]))
+                if candidates and same_list_name(str(official_subjects[other]["name"]), str(local_lists[candidates[0]]["subject"]))
             ]
             if len(candidates) == 1 and rivals == [official_key]:
                 pairs.append((official_key, candidates[0]))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import re
 import unicodedata
 from datetime import date, datetime
@@ -167,3 +168,50 @@ def abbreviates(first: str, second: str) -> bool:
     if not a or len(a) != len(b) or a == b:
         return False
     return all(x.startswith(y) or y.startswith(x) for x, y in zip(a, b))
+
+
+def _name_words(value: str) -> list[str]:
+    return re.findall(r"\w+", html.unescape(value).upper())
+
+
+def same_list_name(first: str, second: str) -> bool:
+    """Whether two differently written list names are plausibly the same list.
+
+    Beyond :func:`abbreviates`, this accepts the ways the Open Data files shorten
+    names the website prints in full:
+
+    * an HTML entity left in the text: "PAS - FLB&LT" and "PAS - FLB<";
+    * a name cut at a field limit: "CIRIELLI PRESIDENTE PER LA CAMPANIA - MODERATI E"
+      (or "... CIVICA AIELL") for the full name;
+    * a shortened name, each of whose words (in order) starts a word of the full
+      name: "FED.VERDI-CIVICA" for "FEDERAZIONE DEI VERDI-CIVICA", "IO RESTO IN
+      CALABRIA CON CALLIPO" for "... CON PIPPO CALLIPO PRESIDENTE";
+    * an acronym: "PCI" for "PARTITO COMUNISTA ITALIANO".
+
+    The shortened name needs at least three words, starting the full name, so
+    short generic names ("LISTA A" and "LISTA A B") are not paired. Callers
+    must still keep only one-to-one pairings.
+    """
+    if abbreviates(first, second):
+        return True
+    a, b = _name_words(first), _name_words(second)
+    if not a or not b:
+        return False
+    if a == b:
+        return first != second
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    if len(short) == 1:
+        word = short[0]
+        if len(word) < 2 or not word.isalpha() or len(long) < 2:
+            return False
+        return word in {"".join(w[0] for w in long), "".join(w[0] for w in long if len(w) > 2)}
+    if len(short) < 3 or not long[0].startswith(short[0]):
+        return False
+    position = 1
+    for word in short[1:]:
+        while position < len(long) and not long[position].startswith(word):
+            position += 1
+        if position == len(long):
+            return False
+        position += 1
+    return True
